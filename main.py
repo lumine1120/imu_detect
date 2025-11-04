@@ -1,11 +1,14 @@
 import asyncio
 import bleak
 import device_model
+from motion_detector import MotionDetector
 
 # 扫描到的设备 Scanned devices
 devices = []
 # 蓝牙设备 BLEDevice
 BLEDevice = None
+# 运动检测器 Motion detector
+motion_detector = None
 
 
 # 扫描蓝牙设备并过滤名称
@@ -48,8 +51,14 @@ async def scanByMac(device_mac):
 def updateData(DeviceModel):
     # 直接打印出设备数据字典 Directly print out the device data dictionary
     print(DeviceModel.deviceData)
-    # 获得X轴加速度 Obtain X-axis acceleration
-    # print(DeviceModel.get("AccX"))
+
+
+# 状态变化回调函数 State change callback function
+def on_motion_state_change(state, avg_acc, recent_data):
+    """当运动状态改变时调用 Called when motion state changes"""
+    print(f"\n[State Change Detected]")
+    print(f"  New State: {state}")
+    print(f"  Average Acceleration: {avg_acc:.3f} g")
 
 
 if __name__ == '__main__':
@@ -64,7 +73,22 @@ if __name__ == '__main__':
     if BLEDevice is not None:
         # 创建设备 Create device
         device = device_model.DeviceModel("MyBle5.0", BLEDevice, updateData)
+        
+        # 创建运动检测器并关联设备的队列
+        # Create motion detector and link it with device's queue
+        motion_detector = MotionDetector(device.acc_data_queue)
+        motion_detector.set_state_change_callback(on_motion_state_change)
+        motion_detector.start()
+        
         # 开始连接设备 Start connecting devices
-        asyncio.run(device.openDevice())
+        try:
+            asyncio.run(device.openDevice())
+        except KeyboardInterrupt:
+            print("\nProgram interrupted by user")
+        finally:
+            # 停止运动检测器 Stop motion detector
+            if motion_detector:
+                motion_detector.stop()
+            print("Program terminated")
     else:
         print("This BLEDevice was not found!!")

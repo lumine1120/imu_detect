@@ -4,6 +4,7 @@ import time
 import struct
 import bleak
 import asyncio
+import queue
 
 
 # 设备实例 Device instance
@@ -33,6 +34,8 @@ class DeviceModel:
         self.isOpen = False
         self.callback_method = callback_method
         self.deviceData = {}
+        # 加速度数据队列 Acceleration data queue
+        self.acc_data_queue = queue.Queue()
 
     # region 获取设备数据 Obtain device data
     # 设置设备数据 Set device data
@@ -153,6 +156,12 @@ class DeviceModel:
             self.set("AngX", round(AngX, 3))
             self.set("AngY", round(AngY, 3))
             self.set("AngZ", round(AngZ, 3))
+            # 将加速度数据放入队列 Put acceleration data into queue
+            self.acc_data_queue.put({
+                'AccX': round(Ax, 3),
+                'AccY': round(Ay, 3),
+                'AccZ': round(Az, 3)
+            })
             self.callback_method(self)
         else:
             # 磁场 magnetic field
