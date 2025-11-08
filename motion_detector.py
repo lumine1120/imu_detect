@@ -23,7 +23,7 @@ class MotionDetector:
     STATE_RUNNING = "跑步"        # 跑步
     
     def __init__(self, acc_queue, window_size=200, stationary_threshold=(0.8, 1.2), 
-                 walking_threshold=(0.5, 2.0), running_threshold=2.0):
+                 walking_threshold=(0.5, 2.0), running_threshold=2.0, log_to_file=True, log_file_path="motion_log.txt", enable_console_log=True):
         """
         初始化运动检测器
         
@@ -33,6 +33,9 @@ class MotionDetector:
             stationary_threshold: 静止状态的加速度范围 (min, max)
             walking_threshold: 行走状态的加速度范围 (min, max) - 0.5~2.0
             running_threshold: 跑步状态的最小加速度
+            log_to_file: 是否保存日志到文件
+            log_file_path: 日志文件路径
+            enable_console_log: 是否打印日志到控制台
         """
         self.window_size = window_size
         self.stationary_range = stationary_threshold
@@ -51,6 +54,22 @@ class MotionDetector:
         
         # 状态变化回调函数
         self.state_change_callback = None
+
+        # 日志相关
+        self.log_to_file = log_to_file
+        self.log_file_path = log_file_path
+        self.enable_console_log = enable_console_log
+        if self.log_to_file:
+            # 启动时清空日志文件
+            with open(self.log_file_path, 'w', encoding='utf-8') as f:
+                f.write("")
+
+    def log(self, msg):
+        if self.enable_console_log:
+            print(msg)
+        if self.log_to_file:
+            with open(self.log_file_path, 'a', encoding='utf-8') as f:
+                f.write(str(msg) + '\n')
         
     def start(self):
         """启动运动检测器 Start motion detector"""
@@ -89,15 +108,23 @@ class MotionDetector:
         """
         # 保存最近N个加速度数据
         recent_acc = deque(maxlen=self.window_size)
-        
-        print("Motion analysis thread started...")
-        
+
+        # 用于计数，每10条数据打印一次
+        data_count = 0
+        # 保存最新的时间戳和相对时间
+        latest_timestamp = None
+        latest_relative_time = None
+
+        self.log("Motion analysis thread started...")
+
         while self.is_running:
             try:
                 # 从队列中获取加速度数据字典，超时1秒
                 acc_data = self.acc_queue.get(timeout=1)
                 
-                # 从字典中提取三轴加速度
+                # 从字典中提取时间戳、相对时间和三轴加速度
+                timestamp = acc_data.get('Timestamp')
+                relative_time = acc_data.get('RelativeTime')
                 acc_x = acc_data.get('AccX')
                 acc_y = acc_data.get('AccY')
                 acc_z = acc_data.get('AccZ')
@@ -106,6 +133,15 @@ class MotionDetector:
                     # 计算加速度总大小（向量模）
                     total_acc = math.sqrt(acc_x**2 + acc_y**2 + acc_z**2)
                     recent_acc.append(total_acc)
+                    
+                    # 更新最新的时间戳和相对时间
+                    if timestamp:
+                        latest_timestamp = timestamp
+                    if relative_time is not None:
+                        latest_relative_time = relative_time
+                    
+                    # 增加数据计数
+                    data_count += 1
                 
                 # 至少需要一半的窗口大小才能开始分析
                 min_data_points = max(5, self.window_size // 2)
@@ -129,10 +165,19 @@ class MotionDetector:
                             except Exception as e:
                                 print(f"Error in state change callback: {e}")
                     else:
-                        # 定期显示当前状态
-                        if len(recent_acc) == self.window_size:
-                            avg_acc = sum(recent_acc) / len(recent_acc)
-                            print(f"Current State: {self.current_state} | Avg Acc: {avg_acc:.3f} | Latest: {total_acc:.3f}")
+                        # 每10条数据打印一次当前状态（100Hz数据率，每10条就是0.1秒）
+                        if data_count % 1 == 0 and len(recent_acc) >= min_data_points:
+                            latest_acc = total_acc  # 使用最新的加速度值
+                            time_str = ""
+                            if latest_timestamp:
+                                time_str += f"CSV Time: {latest_timestamp}"
+                            if latest_relative_time is not None:
+                                if time_str:
+                                    time_str += " | "
+                                time_str += f"Relative: {latest_relative_time:.2f}s"
+                            if time_str:
+                                time_str += " | "
+                            self.log(f"{time_str}Current State: {self.current_state} | Latest Acc: {latest_acc:.3f}")
                             
             except queue.Empty:
                 # 队列为空，继续等待
@@ -140,7 +185,7 @@ class MotionDetector:
             except Exception as e:
                 print(f"Error in motion analysis loop: {e}")
         
-        print("Motion analysis thread stopped.")
+        self.log("Motion analysis thread stopped.")
     
     def _analyze_motion_state(self, recent_acc):
         """
@@ -167,7 +212,7 @@ class MotionDetector:
                               if self.stationary_range[0] <= a <= self.stationary_range[1])
         
         # 判断是否为静止：90%以上数据在 0.8-1.2 范围
-        if stationary_count / total_count >= 0.95:
+        if stationary_count / total_count >= 0.90:
             return self.STATE_STATIONARY
         
         # 不是静止，则只能是行走或跑步
@@ -180,7 +225,7 @@ class MotionDetector:
                            if self.walking_range[0] <= a <= self.walking_range[1])
         
         # 如果跑步数据占比较大，判断为跑步
-        if running_count / total_count >= 0.1:  # 30%以上数据>2.0，判断为跑步
+        if running_count / total_count >= 0.3:  # 30%以上数据>2.0，判断为跑步
             return self.STATE_RUNNING
         
         # 否则判断为行走（包括 0.5-0.8 和 0.8-2.0 的范围）
@@ -192,11 +237,11 @@ class MotionDetector:
         打印状态变化信息
         Print state change information
         """
-        print(f"\n{'='*60}")
-        print(f"Motion State Changed: {new_state}")
-        print(f"Average Acceleration: {avg_acc:.3f} g")
-        print(f"Recent data ({len(recent_data)} points): {[round(a, 2) for a in list(recent_data)]}")
-        print(f"{'='*60}\n")
+        self.log(f"\n{'='*60}")
+        self.log(f"Motion State Changed: {new_state}")
+        self.log(f"Average Acceleration: {avg_acc:.3f} g")
+        self.log(f"Recent data ({len(recent_data)} points): {[round(a, 2) for a in list(recent_data)]}")
+        self.log(f"{'='*60}\n")
     
     def get_statistics(self):
         """

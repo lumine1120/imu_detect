@@ -37,6 +37,9 @@ class CSVDataReader:
         self.total_rows = 0
         self.processed_rows = 0
         
+        # 记录第一行的时间戳（用于计算相对时间）
+        self.first_timestamp = None
+        
     def start(self):
         """启动CSV数据读取 Start CSV data reading"""
         if not self.is_running:
@@ -59,7 +62,26 @@ class CSVDataReader:
         Read loop (runs in separate thread)
         """
         try:
-            with open(self.csv_file_path, 'r', encoding='utf-8') as file:
+            # 尝试多种编码方式打开文件
+            encodings = ['utf-8', 'gbk', 'gb2312', 'utf-8-sig', 'latin1']
+            file_opened = False
+            last_error = None
+            
+            for encoding in encodings:
+                try:
+                    file = open(self.csv_file_path, 'r', encoding=encoding)
+                    file_opened = True
+                    print(f"✅ Successfully opened file with encoding: {encoding}")
+                    break
+                except UnicodeDecodeError as e:
+                    last_error = e
+                    continue
+            
+            if not file_opened:
+                print(f"❌ Error: Could not open file with any encoding. Last error: {last_error}")
+                return
+            
+            with file:
                 csv_reader = csv.reader(file)
                 
                 # 跳过标题行
@@ -75,13 +97,25 @@ class CSVDataReader:
                         break
                     
                     try:
-                        # CSV列索引从0开始，第4,5,6列对应索引3,4,5
+                        # CSV列索引从0开始，第1列是时间，第4,5,6列对应索引3,4,5
+                        timestamp = row[0]  # 第1列 - 时间戳
                         acc_x = float(row[3])  # 第4列
                         acc_y = float(row[4])  # 第5列
                         acc_z = float(row[5])  # 第6列
                         
+                        # 记录第一行的时间戳
+                        if self.first_timestamp is None:
+                            self.first_timestamp = timestamp
+                            relative_time = 0.0
+                        else:
+                            # 计算相对时间（假设时间戳格式可以比较）
+                            # 这里简单使用行数 * 0.01秒来计算相对时间（100Hz数据率）
+                            relative_time = row_count * 0.01
+                        
                         # 构造数据字典并放入队列
                         acc_data = {
+                            'Timestamp': timestamp,
+                            'RelativeTime': relative_time,
                             'AccX': acc_x,
                             'AccY': acc_y,
                             'AccZ': acc_z

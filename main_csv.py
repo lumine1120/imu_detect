@@ -51,7 +51,7 @@ def main():
     print("="*70)
     
     # CSV文件路径
-    csv_file_path = r"D:\soft\Witmotion(V2025.10.22.0)\Record\2025-10-29\15-18-01-632-data3\data_3.csv"
+    csv_file_path = r"C:\Users\mmwave\Downloads\data_0_CAT.csv"
     
     print(f"\n📁 CSV File: {csv_file_path}")
     print(f"📊 Reading acceleration data from columns 4, 5, 6 (AccX, AccY, AccZ)")
@@ -61,11 +61,11 @@ def main():
     
     # 创建CSV数据读取器
     print(f"\n🔧 Initializing CSV Data Reader...")
-    print(f"📊 Data rate: 10 rows/second (0.1s interval)")
+    print(f"📊 Data rate: 100 rows/second (0.01s interval)")
     csv_reader = CSVDataReader(
         csv_file_path=csv_file_path,
         acc_queue=acc_data_queue,
-        delay=0.1  # 每条数据间隔0.1秒，匹配真实采集速率（10行/秒）
+        delay=0.01  # 每条数据间隔0.01秒，匹配真实采集速率（100行/秒）
     )
     
     # 创建运动检测器
