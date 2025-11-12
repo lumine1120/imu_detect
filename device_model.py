@@ -24,7 +24,7 @@ class DeviceModel:
 
     # endregion
 
-    def __init__(self, deviceName, BLEDevice, callback_method):
+    def __init__(self, deviceName, BLEDevice, callback_method=None):
         print("Initialize device model")
         # 设备名称（自定义） Device Name
         self.deviceName = deviceName
@@ -32,10 +32,16 @@ class DeviceModel:
         self.client = None
         self.writer_characteristic = None
         self.isOpen = False
-        self.callback_method = callback_method
+        # 如果没有提供回调方法，使用默认的打印方法
+        if callback_method is None:
+            self.callback_method = self._default_callback
+        else:
+            self.callback_method = callback_method
         self.deviceData = {}
         # 加速度数据队列 Acceleration data queue
         self.acc_data_queue = queue.Queue()
+        # 所有数据队列 All data queue
+        self.all_data_queue = queue.Queue()
 
     # region 获取设备数据 Obtain device data
     # 设置设备数据 Set device data
@@ -55,6 +61,11 @@ class DeviceModel:
     def remove(self, key):
         # 删除设备键值
         del self.deviceData[key]
+
+    # 默认回调方法 Default callback method
+    def _default_callback(self, device):
+        # 打印设备数据 Print device data
+        print(device.deviceData)
 
     # endregion
 
@@ -137,6 +148,9 @@ class DeviceModel:
 
     # 数据解析 data analysis
     def processData(self, Bytes):
+        # 获取当前时间戳 Get current timestamp
+        timestamp = time.time()
+        
         if Bytes[1] == 0x61:
             Ax = self.getSignInt16(Bytes[3] << 8 | Bytes[2]) / 32768 * 16
             Ay = self.getSignInt16(Bytes[5] << 8 | Bytes[4]) / 32768 * 16
@@ -162,6 +176,27 @@ class DeviceModel:
                 'AccY': round(Ay, 3),
                 'AccZ': round(Az, 3)
             })
+            # 将完整数据放入all_data_queue Put complete data into all_data_queue
+            data_frame = {
+                'timestamp': timestamp,
+                'AccX': round(Ax, 3),
+                'AccY': round(Ay, 3),
+                'AccZ': round(Az, 3),
+                'AsX': round(Gx, 3),
+                'AsY': round(Gy, 3),
+                'AsZ': round(Gz, 3),
+                'AngX': round(AngX, 3),
+                'AngY': round(AngY, 3),
+                'AngZ': round(AngZ, 3),
+                'HX': self.get("HX"),
+                'HY': self.get("HY"),
+                'HZ': self.get("HZ"),
+                'Q0': self.get("Q0"),
+                'Q1': self.get("Q1"),
+                'Q2': self.get("Q2"),
+                'Q3': self.get("Q3")
+            }
+            self.all_data_queue.put(data_frame)
             self.callback_method(self)
         else:
             # 磁场 magnetic field
